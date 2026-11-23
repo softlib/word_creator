@@ -39,11 +39,15 @@
     {
       "type": "runs",
       "align": "left",
+      "comment": "整段批注：确认技术栈版本信息。",
+      "commentAuthor": "李工",
+      "commentInitials": "L",
       "runs": [
         { "text": "生成技术：", "bold": true },
         { "text": "OfficeXML4D / Delphi 11.3", "color": "1F3864" },
         { "text": "；源码仓库：", "bold": true },
-        { "text": "点击查看", "link": "https://github.com/GDKsoftware/OfficeXML4D", "underline": true, "color": "0563C1" }
+        { "text": "点击查看", "link": "https://github.com/GDKsoftware/OfficeXML4D", "underline": true, "color": "0563C1",
+          "comments": [{ "text": "请核对仓库地址是否仍有效。", "author": "王工", "initials": "W" }] }
       ]
     },
     {
@@ -57,12 +61,18 @@
     {
       "type": "paragraph",
       "text": "本段是中文正文，段首自动缩进两个全角字符宽；字号相同时视觉上相当于两个汉字。",
+      "comments": [
+        { "text": "这里的表述需要产品确认。", "author": "张工", "initials": "Z" }
+      ],
       "spaceAfter": 6
     },
     {
       "type": "paragraph",
       "text": "This English paragraph overrides the default with a three-character first-line indent, about the width of three half-width spaces.",
       "firstLineChars": 1,
+      "comment": "Please verify this wording.",
+      "commentAuthor": "Reviewer",
+      "commentInitials": "R",
       "spaceAfter": 6
     },
     {
@@ -70,7 +80,8 @@
       "style": "bullet",
       "items": [
         "完成配置解析与内容块调度框架",
-        "实现图片嵌入、尺寸识别与等比缩放",
+        { "text": "实现图片嵌入、尺寸识别与等比缩放",
+          "comment": "图片格式再补充 WebP 支持。", "commentAuthor": "设计组", "commentInitials": "S" },
         "验证生成的 docx 可被 Word 正常打开"
       ]
     },
@@ -111,6 +122,9 @@
       "width": 420,
       "align": "center",
       "caption": "图 2：自动生成的数据图表示意"
+    },
+    {
+      "type": "pagebreak"
     },
     {
       "type": "heading",

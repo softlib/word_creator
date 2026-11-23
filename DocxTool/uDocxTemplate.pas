@@ -27,6 +27,8 @@
     end;
 
   配置说明见随附的 config.sample.json。
+  批注：块或 run 上写 "comment" / "comments" 即可；段落级批注用 -1 表示整段，
+  runs 数组中的 run 批注只覆盖该 run。写出为 comments.xml + commentRange 标记。
   注意：firstLineChars / firstLineIndentChars 的单位是“字符个数”，
   写出时换算为 OOXML 的百分之一字符；firstLine / firstLineTwips 为 twips。
   ---------------------------------------------------------------------------
@@ -50,6 +52,15 @@ type
     ParaIndex: Integer;// 在正文段落中的序号（从 0 开始）
   end;
 
+  TCommentEntry = record
+    Id: Integer;        // 批注编号，与 comments.xml 中一致
+    ParaIndex: Integer; // 所在段落序号
+    RunIndex: Integer;  // -1 表示整段；否则为该段落中第几个 run（从 0 开始）
+    Author: string;
+    Initials: string;
+    Text: string;       // 批注正文
+  end;
+
   TDocxTemplate = class
   private
     FDoc: IWordDocument;
@@ -62,8 +73,14 @@ type
     FTocPageBreakAfter: Boolean;
     FDefaultFirstLineChars: Integer;
     FParaFirstLineChars: TArray<Integer>; // 与正文段落一一对应的首行缩进字符数
+    FComments: TArray<TCommentEntry>;
 
     function AddTrackedParagraph(FirstLineChars: Integer): IWordParagraph;
+    procedure AddComment(ParaIndex, RunIndex: Integer; const AText, AAuthor,
+      AInitials: string);
+    procedure CollectComments(Obj: TJSONObject; ParaIndex, RunIndex: Integer);
+    procedure AddCommentMarkers(Para: IWordParagraph; ParaIndex, RunIndex: Integer;
+      Starting: Boolean);
     function BlockFirstLineChars(Block: TJSONObject; DefaultChars: Integer): Integer;
     procedure ApplyParagraphProps(Para: IWordParagraph; Obj: TJSONObject;
       FirstLineChars: Integer);
@@ -90,6 +107,8 @@ type
     function BuildTocXml: string;
     function InjectBookmarks(const Xml: string): string;
     function InjectFirstLineChars(const Xml: string): string;
+    function InjectComments(const Xml: string): string;
+    function BuildCommentsXml: string;
     function SaveWithToc(const FileName: string): Boolean;
   public
     constructor Create;
@@ -348,6 +367,11 @@ const
     'http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings';
   SettingsContentType =
     'application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml';
+  CommentsPart = 'word/comments.xml';
+  CommentsRelationshipType =
+    'http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments';
+  CommentsContentType =
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml';
 
 { 首行缩进辅助：判断文本是否含中日韩全角字符 }
 
@@ -403,6 +427,7 @@ begin
   FBaseDir := '';
   FHeadings := nil;
   FParaFirstLineChars := nil;
+  FComments := nil;
   FDefaultFirstLineChars := 2;
   FTocEnabled := True;
   FTocTitle := '目录';
@@ -417,6 +442,93 @@ begin
   Result := FDoc.AddParagraph;
   SetLength(FParaFirstLineChars, Length(FParaFirstLineChars) + 1);
   FParaFirstLineChars[High(FParaFirstLineChars)] := FirstLineChars;
+end;
+
+procedure TDocxTemplate.AddComment(ParaIndex, RunIndex: Integer;
+  const AText, AAuthor, AInitials: string);
+var
+  N: Integer;
+begin
+  if Trim(AText) = '' then
+    Exit;
+  N := Length(FComments);
+  SetLength(FComments, N + 1);
+  FComments[N].Id := N;
+  FComments[N].ParaIndex := ParaIndex;
+  FComments[N].RunIndex := RunIndex;
+  FComments[N].Text := AText;
+  FComments[N].Author := AAuthor;
+  FComments[N].Initials := AInitials;
+end;
+
+procedure TDocxTemplate.CollectComments(Obj: TJSONObject; ParaIndex,
+  RunIndex: Integer);
+var
+  Arr: TJSONArray;
+  I: Integer;
+  Item: TJSONObject;
+  S, Author, Initials: string;
+begin
+  if Obj = nil then
+    Exit;
+
+  Author := JStr(Obj, 'commentAuthor', JStr(Obj, 'author', 'DocxGen'));
+  Initials := JStr(Obj, 'commentInitials', JStr(Obj, 'initials', 'D'));
+
+  // 简写：块或 run 上直接写 "comment": "批注内容"
+  S := Trim(JStr(Obj, 'comment', ''));
+  if S <> '' then
+    AddComment(ParaIndex, RunIndex, S, Author, Initials);
+
+  Arr := JArray(Obj, 'comments');
+  if Arr = nil then
+    Exit;
+  for I := 0 to Arr.Count - 1 do
+  begin
+    if Arr.Items[I] is TJSONObject then
+    begin
+      Item := TJSONObject(Arr.Items[I]);
+      S := Trim(JStr(Item, 'text', JStr(Item, 'value', JStr(Item, 'comment', ''))));
+      if S = '' then
+        Continue;
+      AddComment(ParaIndex, RunIndex, S,
+        JStr(Item, 'author', JStr(Item, 'commentAuthor', Author)),
+        JStr(Item, 'initials', JStr(Item, 'commentInitials', Initials)));
+    end
+    else
+    begin
+      S := Trim(Arr.Items[I].Value);
+      if S <> '' then
+        AddComment(ParaIndex, RunIndex, S, Author, Initials);
+    end;
+  end;
+end;
+
+procedure TDocxTemplate.AddCommentMarkers(Para: IWordParagraph;
+  ParaIndex, RunIndex: Integer; Starting: Boolean);
+var
+  I: Integer;
+  Prefix: string;
+begin
+  if Para = nil then
+    Exit;
+  Prefix := '@@CJS';
+  if not Starting then
+    Prefix := '@@CJE';
+  if Starting then
+  begin
+    for I := 0 to High(FComments) do
+      if (FComments[I].ParaIndex = ParaIndex) and
+         (FComments[I].RunIndex = RunIndex) then
+        Para.AddRun(Prefix + IntToStr(FComments[I].Id) + '@@');
+  end
+  else
+  begin
+    for I := High(FComments) downto 0 do
+      if (FComments[I].ParaIndex = ParaIndex) and
+         (FComments[I].RunIndex = RunIndex) then
+        Para.AddRun(Prefix + IntToStr(FComments[I].Id) + '@@');
+  end;
 end;
 
 function TDocxTemplate.BlockFirstLineChars(Block: TJSONObject;
@@ -522,7 +634,7 @@ var
   Para: IWordParagraph;
   Run: IWordRun;
   S: string;
-  Level, Chars: Integer;
+  Level, Chars, ParaIdx: Integer;
 begin
   S := LowerCase(Trim(JStr(Block, 'type', 'paragraph')));
   if (S = 'paragraph') or (S = 'text') then
@@ -531,7 +643,10 @@ begin
     Chars := BlockFirstLineChars(Block, 0);
 
   Para := AddTrackedParagraph(Chars);
+  ParaIdx := FDoc.ParagraphCount - 1;
   ApplyParagraphProps(Para, Block, Chars);
+  CollectComments(Block, ParaIdx, -1);
+  AddCommentMarkers(Para, ParaIdx, -1, True);
 
   if (S = 'heading') or (S = 'title') then
   begin
@@ -557,13 +672,15 @@ begin
     FHeadings[High(FHeadings)].Name := '_Toc' + IntToStr(Length(FHeadings));
     FHeadings[High(FHeadings)].Text := JStr(Block, 'text', '');
     FHeadings[High(FHeadings)].Level := Level;
-    FHeadings[High(FHeadings)].ParaIndex := FDoc.ParagraphCount - 1;
+    FHeadings[High(FHeadings)].ParaIndex := ParaIdx;
   end
   else
   begin
     Run := Para.AddRun(JStr(Block, 'text', JStr(Block, 'value', '')));
     ApplyRunProps(Run, Block);
   end;
+
+  AddCommentMarkers(Para, ParaIdx, -1, False);
 end;
 
 procedure TDocxTemplate.RenderRunsBlock(Block: TJSONObject);
@@ -573,20 +690,25 @@ var
   I: Integer;
   Item: TJSONObject;
   Run: IWordRun;
-  Chars: Integer;
+  Chars, ParaIdx, RunIdx: Integer;
 begin
   // runs 块不默认缩进；如需缩进可在该块写 firstLineChars
   Chars := BlockFirstLineChars(Block, 0);
   Para := AddTrackedParagraph(Chars);
+  ParaIdx := FDoc.ParagraphCount - 1;
   ApplyParagraphProps(Para, Block, Chars);
+  CollectComments(Block, ParaIdx, -1);
+  AddCommentMarkers(Para, ParaIdx, -1, True);
   Runs := JArray(Block, 'runs');
-  if Runs = nil then
-    Exit;
+  RunIdx := 0;
+  if Runs <> nil then
   for I := 0 to Runs.Count - 1 do
   begin
     if not (Runs.Items[I] is TJSONObject) then
       Continue;
     Item := TJSONObject(Runs.Items[I]);
+    CollectComments(Item, ParaIdx, RunIdx);
+    AddCommentMarkers(Para, ParaIdx, RunIdx, True);
     if JBool(Item, 'image', False) then
     begin
       // 行内图片：与文字混排在当前段落
@@ -597,12 +719,17 @@ begin
       begin
         Run := Para.AddRun('');
         Run.AddImage(ImgData, ImgExt, ImgW, ImgH);
+        AddCommentMarkers(Para, ParaIdx, RunIdx, False);
+        Inc(RunIdx);
       end;
       Continue;
     end;
     Run := Para.AddRun(JStr(Item, 'text', ''));
     ApplyRunProps(Run, Item);
+    AddCommentMarkers(Para, ParaIdx, RunIdx, False);
+    Inc(RunIdx);
   end;
+  AddCommentMarkers(Para, ParaIdx, -1, False);
 end;
 
 procedure TDocxTemplate.RenderListBlock(Block: TJSONObject);
@@ -612,7 +739,7 @@ var
   Para: IWordParagraph;
   Run: IWordRun;
   Style: string;
-  Chars: Integer;
+  Chars, ParaIdx: Integer;
 begin
   Style := JStr(Block, 'style', JStr(Block, 'listStyle', 'bullet'));
   Chars := BlockFirstLineChars(Block, 0);
@@ -622,13 +749,21 @@ begin
   for I := 0 to Items.Count - 1 do
   begin
     Para := AddTrackedParagraph(Chars);
+    ParaIdx := FDoc.ParagraphCount - 1;
     Para.ListStyle := ParseListStyle(Style);
     ApplyParagraphProps(Para, Block, Chars);
     if Items.Items[I] is TJSONObject then
-      Run := Para.AddRun(JStr(TJSONObject(Items.Items[I]), 'text', ''))
+      CollectComments(TJSONObject(Items.Items[I]), ParaIdx, -1);
+    AddCommentMarkers(Para, ParaIdx, -1, True);
+    if Items.Items[I] is TJSONObject then
+    begin
+      Run := Para.AddRun(JStr(TJSONObject(Items.Items[I]), 'text', ''));
+      ApplyRunProps(Run, JObj(TJSONObject(Items.Items[I]), 'run'));
+    end
     else
       Run := Para.AddRun(Items.Items[I].Value);
     ApplyRunProps(Run, JObj(Block, 'run'));
+    AddCommentMarkers(Para, ParaIdx, -1, False);
   end;
 end;
 
@@ -1187,6 +1322,44 @@ begin
   Result := Result + Copy(Xml, P, Length(Xml) - P + 1);
 end;
 
+function TDocxTemplate.BuildCommentsXml: string;
+var
+  I: Integer;
+begin
+  Result := '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<w:comments xmlns:w="' + WordNs + '">';
+  for I := 0 to High(FComments) do
+  begin
+    Result := Result +
+      '<w:comment w:id="' + IntToStr(FComments[I].Id) + '"' +
+      ' w:author="' + XmlEscape(FComments[I].Author) + '"' +
+      ' w:initials="' + XmlEscape(FComments[I].Initials) + '">' +
+      '<w:p><w:r><w:rPr><w:rFonts w:ascii="Microsoft YaHei" w:hAnsi="Microsoft YaHei"/>' +
+      '<w:sz w:val="20"/></w:rPr><w:t xml:space="preserve">' +
+      XmlEscape(FComments[I].Text) + '</w:t></w:r></w:p></w:comment>';
+  end;
+  Result := Result + '</w:comments>';
+end;
+
+function TDocxTemplate.InjectComments(const Xml: string): string;
+var
+  I: Integer;
+  Id: string;
+begin
+  Result := Xml;
+  for I := 0 to High(FComments) do
+  begin
+    Id := IntToStr(FComments[I].Id);
+    Result := StringReplace(Result, '@@CJS' + Id + '@@',
+      '</w:t></w:r><w:commentRangeStart w:id="' + Id + '"/><w:r><w:t>',
+      [rfReplaceAll]);
+    Result := StringReplace(Result, '@@CJE' + Id + '@@',
+      '</w:t></w:r><w:commentRangeEnd w:id="' + Id + '"/>' +
+      '<w:r><w:commentReference w:id="' + Id + '"/></w:r><w:r><w:t>',
+      [rfReplaceAll]);
+  end;
+end;
+
 function TDocxTemplate.SaveWithToc(const FileName: string): Boolean;
 var
   Mem: TMemoryStream;
@@ -1195,10 +1368,10 @@ var
   Names: TArray<string>;
   Contents: TArray<TBytes>;
   I: Integer;
-  Name, DocXml, RelsXml, CTXml, NumberingXml: string;
+  Name, DocXml, RelsXml, CTXml, NumberingXml, CommentsXml: string;
   Data: TBytes;
   NewRel: string;
-  HasSettings, NeedsToc, NeedsIndent, NeedsNumbering: Boolean;
+  HasSettings, HasComments, NeedsToc, NeedsIndent, NeedsNumbering: Boolean;
 begin
   NeedsToc := FTocEnabled and (Length(FHeadings) > 0);
   NeedsIndent := False;
@@ -1222,7 +1395,9 @@ begin
     RelsXml := '';
     CTXml := '';
     NumberingXml := '';
+    CommentsXml := '';
     HasSettings := False;
+    HasComments := False;
 
     for I := 0 to ZipIn.FileCount - 1 do
     begin
@@ -1238,6 +1413,11 @@ begin
         RelsXml := TEncoding.UTF8.GetString(Data)
       else if Name = 'word/numbering.xml' then
         NumberingXml := TEncoding.UTF8.GetString(Data)
+      else if Name = CommentsPart then
+      begin
+        CommentsXml := TEncoding.UTF8.GetString(Data);
+        HasComments := True;
+      end
       else if Name = '[Content_Types].xml' then
         CTXml := TEncoding.UTF8.GetString(Data);
     end;
@@ -1250,13 +1430,14 @@ begin
   if NeedsIndent then
     DocXml := InjectFirstLineChars(DocXml);
 
-  // 2) 给标题段落加书签，并在正文开头插入目录页
+  // 2) 给标题段落加书签；在插入目录页之前写入批注标记，保证段落索引不偏移
   if NeedsToc then
-  begin
     DocXml := InjectBookmarks(DocXml);
+  if Length(FComments) > 0 then
+    DocXml := InjectComments(DocXml);
+  if NeedsToc then
     DocXml := StringReplace(DocXml, '<w:body>',
       '<w:body>' + BuildTocXml, []);
-  end;
 
   // 3) 修补库生成的空项目符号，让列表显示实心圆点/编号
   NeedsNumbering := (NumberingXml <> '') and (Pos('<w:numPr>', DocXml) > 0);
@@ -1280,6 +1461,24 @@ begin
     end;
   end;
 
+  // 5) 批注部件：关系、Content_Types override 与 comments.xml
+  if Length(FComments) > 0 then
+  begin
+    if Pos('PartName="/word/comments.xml"', CTXml) = 0 then
+      CTXml := StringReplace(CTXml, '</Types>',
+        '<Override PartName="/word/comments.xml" ContentType="' +
+        CommentsContentType + '"/></Types>', []);
+
+    if Pos(CommentsRelationshipType, RelsXml) = 0 then
+    begin
+      NewRel := '<Relationship Id="rId' + IntToStr(NextRelationshipId(RelsXml)) +
+        '" Type="' + CommentsRelationshipType + '" Target="comments.xml"/>';
+      RelsXml := StringReplace(RelsXml, '</Relationships>',
+        NewRel + '</Relationships>', []);
+    end;
+    CommentsXml := BuildCommentsXml;
+  end;
+
   for I := 0 to High(Names) do
   begin
     if Names[I] = 'word/document.xml' then
@@ -1289,7 +1488,9 @@ begin
     else if Names[I] = '[Content_Types].xml' then
       Contents[I] := TEncoding.UTF8.GetBytes(CTXml)
     else if Names[I] = 'word/numbering.xml' then
-      Contents[I] := TEncoding.UTF8.GetBytes(NumberingXml);
+      Contents[I] := TEncoding.UTF8.GetBytes(NumberingXml)
+    else if Names[I] = CommentsPart then
+      Contents[I] := TEncoding.UTF8.GetBytes(CommentsXml);
   end;
 
   FS := TFileStream.Create(FileName, fmCreate);
@@ -1307,6 +1508,9 @@ begin
           '<w:updateFields w:val="true"/>' +
           '</w:settings>'),
         SettingsPart);
+
+    if (Length(FComments) > 0) and (not HasComments) then
+      ZipOut.Add(TEncoding.UTF8.GetBytes(CommentsXml), CommentsPart);
   finally
     ZipOut.Free;
     FS.Free;
@@ -1406,6 +1610,7 @@ begin
     FDoc := TWordDocumentFactory.CreateDocument;
     FHeadings := nil;
     FParaFirstLineChars := nil;
+    FComments := nil;
     FDefaultFirstLineChars := 2;
 
     ApplyRootSettings(Root);

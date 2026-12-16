@@ -1232,6 +1232,54 @@ end;
 
 { OfficeXML4D 生成的 numbering.xml 中项目符号文本为空，修补为实心圆点，
   并补上悬挂缩进与符号字体，保证 Word / WPS 正常显示列表标记。 }
+{ 库只写 ascii/hAnsi，Word 中中文字符实际用 eastAsia 字体。
+  这里把每个 w:rFonts 补齐 eastAsia/cs，使自定义字体对中文同样生效。 }
+function FixFontNames(const Xml: string): string;
+const
+  TagOpen = '<w:rFonts';
+  TagClose = '/>';
+var
+  P, TagEnd, NameStart, NameEnd: Integer;
+  Tag, FontName, Added: string;
+begin
+  Result := Xml;
+  P := 1;
+  while True do
+  begin
+    P := PosEx(TagOpen, Result, P);
+    if P = 0 then
+      Break;
+    TagEnd := PosEx(TagClose, Result, P);
+    if TagEnd = 0 then
+      Break;
+    Tag := Copy(Result, P, TagEnd + 2 - P);
+    // 已显式给出 eastAsia 时不覆盖
+    if Pos('w:eastAsia=', Tag) > 0 then
+    begin
+      P := TagEnd + 2;
+      Continue;
+    end;
+    // 从 w:ascii="..." 中取字体名
+    NameStart := Pos('w:ascii="', Tag);
+    if NameStart > 0 then
+    begin
+      NameStart := NameStart + Length('w:ascii="');
+      NameEnd := PosEx('"', Tag, NameStart);
+      if NameEnd > NameStart then
+      begin
+        FontName := Copy(Tag, NameStart, NameEnd - NameStart);
+        Added := ' w:eastAsia="' + FontName + '" w:cs="' + FontName + '"';
+        Insert(Added, Tag, Length(Tag) - 1); // 插到 '/>' 之前
+        Result := Copy(Result, 1, P - 1) + Tag +
+          Copy(Result, P + (TagEnd + 2 - P), MaxInt);
+        P := P + Length(Tag);
+        Continue;
+      end;
+    end;
+    P := TagEnd + 2;
+  end;
+end;
+
 function FixNumberingXml(const Xml: string): string;
 const
   LevelProps = '<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr>' +
@@ -1438,6 +1486,9 @@ begin
   if NeedsToc then
     DocXml := StringReplace(DocXml, '<w:body>',
       '<w:body>' + BuildTocXml, []);
+
+  // 补齐 w:rFonts 的 eastAsia/cs，让自定义字体对中文同样生效
+  DocXml := FixFontNames(DocXml);
 
   // 3) 修补库生成的空项目符号，让列表显示实心圆点/编号
   NeedsNumbering := (NumberingXml <> '') and (Pos('<w:numPr>', DocXml) > 0);

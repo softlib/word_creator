@@ -1,0 +1,139 @@
+{
+  "header": "行内图片演示 · DocxGen",
+  "footer": "基于 uDocxTemplate.pas 生成",
+  "toc": {
+    "enabled": false
+  },
+  "paragraph": {
+    "firstLineIndentChars": 2,
+    "enabled": true
+  },
+  "page": {
+    "orientation": "portrait",
+    "marginTop": 72,
+    "marginBottom": 72,
+    "marginLeft": 72,
+    "marginRight": 72
+  },
+  "content": [
+    {
+      "type": "heading",
+      "level": 1,
+      "text": "行内图片（文字混排）演示",
+      "align": "center"
+    },
+    {
+      "type": "paragraph",
+      "text": "本演示展示“行内图”：图片作为一个 run 嵌入段落，与文字排在同一行，可像普通字符一样跟随文字流动。含行内图的段落已设置段首缩进两个字符。",
+      "align": "center",
+      "color": "595959",
+      "fontSize": 10,
+      "italic": true,
+      "firstLineChars": 0,
+      "spaceAfter": 12
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "一、句中嵌入单个图标",
+      "color": "1F3864",
+      "spaceBefore": 10,
+      "spaceAfter": 4
+    },
+    {
+      "type": "runs",
+      "align": "left",
+      "firstLineChars": 2,
+      "spaceAfter": 8,
+      "runs": [
+        { "text": "本工具基于 " },
+        { "text": "OfficeXML4D", "bold": true, "color": "1F3864" },
+        { "text": " 库开发，标识如下图所示：" },
+        { "image": true, "path": "images/logo.png", "width": 46 },
+        { "text": " —— 这个小图与文字同处一段，属于行内图。" }
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "二、多个行内图并排混排",
+      "color": "1F3864",
+      "spaceBefore": 10,
+      "spaceAfter": 4
+    },
+    {
+      "type": "runs",
+      "align": "left",
+      "firstLineChars": 2,
+      "spaceAfter": 8,
+      "runs": [
+        { "text": "同一段文字中并排放置两个行内小图：" },
+        { "image": true, "path": "images/logo.png", "width": 36 },
+        { "text": " 和 " },
+        { "image": true, "path": "images/logo.png", "width": 36 },
+        { "text": "，它们都作为普通字符一样参与文字排版。" }
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "三、行内图与独立图对比",
+      "color": "1F3864",
+      "spaceBefore": 10,
+      "spaceAfter": 4
+    },
+    {
+      "type": "runs",
+      "align": "left",
+      "spaceAfter": 6,
+      "runs": [
+        { "text": "上面两节的图是行内图：尺寸较小、嵌在文字行中。下面这张则是独立图片块（独占一段、居中、带图注）：" }
+      ]
+    },
+    {
+      "type": "image",
+      "path": "images/chart.png",
+      "width": 420,
+      "align": "center",
+      "caption": "图 1：独立图片块（对比用）"
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "四、英文行内图示例",
+      "color": "1F3864",
+      "spaceBefore": 10,
+      "spaceAfter": 4
+    },
+    {
+      "type": "runs",
+      "align": "left",
+      "firstLineChars": 2,
+      "runs": [
+        { "text": "Inline image demo: the logo " },
+        { "image": true, "path": "images/logo.png", "width": 34 },
+        { "text": " sits inline with this English sentence, flowing together with the text just like a normal character." }
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "五、行内图段落的自定义字体字号",
+      "color": "1F3864",
+      "spaceBefore": 10,
+      "spaceAfter": 4
+    },
+    {
+      "type": "runs",
+      "align": "left",
+      "firstLineChars": 2,
+      "spaceAfter": 6,
+      "runs": [
+        { "text": "微软雅黑 14 磅加粗：", "font": "Microsoft YaHei", "fontSize": 14, "bold": true, "color": "C00000" },
+        { "text": " 这段是微软雅黑 14 磅，", "font": "Microsoft YaHei", "fontSize": 14 },
+        { "image": true, "path": "images/logo.png", "width": 30 },
+        { "text": " 而这段是宋体 11 磅。", "font": "SimSun", "fontSize": 11 }
+      ]
+    }
+  ]
+}
